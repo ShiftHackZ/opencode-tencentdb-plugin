@@ -1,0 +1,21 @@
+{
+  "tencent": {
+    "repository": "https://github.com/ShiftHackZ/ellmsha-TencentDB-Agent-Memory",
+    "revision": "10ab2a92e6e86aefbe95d5e7d88e39cb1d3ab79b"
+  },
+  "integration": {
+    "repository": "https://github.com/ShiftHackZ/ellmsha-AionUi",
+    "revision": "64e2ecb1e13ce07294e5ab0449c7e9cef1a85568",
+    "files": {
+      "tencentMemoryClient.ts": "de17c7282952e20fba0e987259867312437588156550b624f9ca290d8a54c018",
+      "tencentKnowledgeClient.ts": "f7ac4edbc55625b1592584c49c28e8effbbb0f588f70dd5731a68b4d2ecfef40",
+      "tencentChatRules.ts": "9af40203fe60cac4b0f3e2eb240b553724fbda1ea813272a9ccff5824858441c",
+      "tencentUserQuestion.ts": "37c2b770bce76351182555234fd4c31f6ede20bc9b54c5d90cd75161652bed27",
+      "tencentGenerationContext.ts": "e03c687b83c14119f5ad10d3623b2a1b6d499802435ab7c1ae9d02215396e97d",
+      "project/index.ts": "145f71facd0a0129e6722a5288d4249e03675006fd1eccd1044b7fc01331d8fc",
+      "project/knowledge.ts": "5e60fb13176f88af6407c3d2b0e554139f2c96db35b4bc104a54f7ea0cec72ae",
+      "native/index.ts": "219f681bd749bbaaef968fa3bba48aeeafe21821d4d78437589cc6d3597f1b7f",
+      "native/config.ts": "b628119d3f756eb3d815a2f2551be819f75bab5e9cfd6c429c16978dacc3b491"
+    }
+  }
+}

@@ -1,0 +1,178 @@
+# TencentDB Memory for OpenCode
+
+TencentDB Memory adds local project memory, standing rules, and code search to
+OpenCode V2. OpenCode runs the pinned TencentDB Agent Memory services and uses
+the bundled eLLMsha adapters. You don’t need an eLLMsha installation, profile,
+or account.
+
+## Setup
+
+Requires OpenCode **2.4.3**, Node **22.20+**, npm, and Git. The Desktop UI uses
+OpenCode’s experimental GUI plugin API. For local vector search, run Ollama
+with `bge-m3` (1024 dimensions):
+
+```sh
+ollama pull bge-m3
+npm ci
+npm run build
+npm run prepare:runtime
+```
+
+`prepare:runtime` downloads the pinned Tencent source, verifies the bundled Node
+distribution against its official checksum, installs locked dependencies, and
+builds the panel. Run it once for each target OS and architecture. The prepared
+macOS arm64 runtime takes about 1.2 GiB.
+
+Add this directory to `plugins` in your **global** `~/.config/opencode/opencode.json(c)`, keeping your other entries:
+
+```jsonc
+{
+  "plugins": ["/absolute/path/to/opencode-tencentdb-plugin"],
+}
+```
+
+Or choose an independent data directory (use identical settings in every project):
+
+```jsonc
+{
+  "plugins": [
+    {
+      "package": "/absolute/path/to/opencode-tencentdb-plugin",
+      "options": { "dataDir": "/absolute/path/to/private-opencode-memory" },
+    },
+  ],
+}
+```
+
+Use `runtimeDir` to point to a prepared runtime. Set `projectless: true` to
+limit a location to global memory. Git projects use their canonical root.
+Folders that OpenCode assigns to its global project only get global memory.
+
+## Usage
+
+Open **Settings > Tencent Memory** or run **Open Tencent Memory**. From a local
+project session, you can also open **Tencent Memory** in the side panel.
+
+- **Memory Hub** opens Tencent’s Chat Memory, Wiki, Skills, and Code Graph in
+  OpenCode. The embedded hub can see the whole local database. Agent tools
+  still follow their scope rules. Skills in the hub are separate from OpenCode
+  skills and slash commands.
+- **Code Indexes** finds Git repositories within three folder levels of the
+  current workspace. Index one repository or choose **Index all**. Use
+  **Refresh** to check progress and errors.
+- **Settings** shows the local runtime and lets you change the embedding
+  endpoint, model, and dimensions.
+
+![Tencent Memory Code Indexes tab showing the discovered weather widget demo repository](docs/screenshots/code-indexes.png)
+
+### Change the embedding model
+
+The default is Ollama’s OpenAI-compatible `http://127.0.0.1:11434/v1` with
+`bge-m3` and 1024 dimensions. Enter the endpoint, model, and optional API key,
+check the connection, then choose **Rebuild index**. The plugin pauses the
+services while it builds a new index. It switches over after success and keeps
+the previous index and settings as a backup. If the rebuild fails, it restores
+the previous configuration.
+
+## Runtime and storage
+
+The OpenCode server starts Core, Knowledge, and Panel. Its locations share the
+same runtime, and the services stop when the last location unloads or the
+server exits. Closing a Desktop window leaves the services running if the
+server is still up. Use standalone mode to give a terminal session its own
+server. Setup leaves no separate daemon or system service.
+
+Services listen on loopback. Memory lives under
+`$XDG_DATA_HOME/opencode/tencentdb-plugin` or
+`~/.local/share/opencode/tencentdb-plugin`. A lock keeps two OpenCode servers
+from opening the same database. A restart can reclaim a dead server’s lock.
+The source files and SQLite database are the local source of truth. Keep the
+data directory private. It does not provide encrypted credential storage.
+
+When TencentDB needs a model for synthesis, OpenCode uses the provider and
+model selected in the originating chat. The request runs without tools or a
+fallback model. TencentDB receives a short-lived loopback callback, so the
+job ends if its OpenCode server exits.
+
+## Agent behavior and tools
+
+OpenCode loads all active global and current-project rules before accepting a
+prompt and sending model requests. It checks the source and revision of each
+rule, then sends them as one section. If loading fails or the rules are too
+large, the request stops. The agent gets the rules in context and can skip
+calling `tdai_rules_read` again for that request. Normal OpenCode permissions
+still govern actions.
+
+[TencentDB Rules](https://github.com/ShiftHackZ/opencode-tencentdb-rules-plugin) edits the same
+rules through `rulesList`, `rulesChange`, and `rulesHistory`. Its load history
+shows the last ten changes to the exact rules sent to the session, along with
+the request type. Update both plugins together. OpenCode continues to manage
+repository skills, `AGENTS.md`, and `CLAUDE.md`.
+
+TencentDB also searches for a limited amount of relevant history for primary
+requests. If that search fails, the agent is told. The agent saves durable
+memory through explicit tool calls. Chat transcripts aren’t archived
+automatically.
+
+The tools use the same names and schemas as eLLMsha, under OpenCode’s
+`tencentdb` Code Mode namespace:
+
+- Memory: `tdai_context`, `tdai_memory_search`, `tdai_memory_write`, `tdai_core_read`.
+- Documents: `tdai_scenario_list`, `tdai_scenario_read`, `tdai_scenario_write`.
+- Standing rules: `tdai_rules_read`, `tdai_global_rule_write`, `tdai_global_rule_delete`, `tdai_project_rule_write`, `tdai_project_rule_delete`.
+- Wiki: `tdai_knowledge_catalog`, `tdai_wiki_ingest`, `tdai_wiki_search`, `tdai_wiki_read`.
+- Code: `tdai_code_index`, `tdai_code_search`, `tdai_code_explore`, `tdai_code_impact`, `tdai_project_repositories`, `tdai_project_index`, `tdai_project_code_search`, `tdai_code_runtime`.
+- Questions: `ellmsha_ask_user` calls OpenCode’s native question tool.
+
+### Scopes and permissions
+
+- Memory search defaults to the current project plus global memory. Use
+  `scope: "all"` to search across projects and check `source_scope` and
+  `source_project` before using a result. You can list and read documents
+  from other projects. Memory and document writes target the current project
+  or global scope. Code graphs stay scoped to the project.
+- Project IDs depend on the canonical path. Copying a repository to a new
+  folder gives it a new scope. Wikis are shared globally, so keep private
+  project material in project memory or documents.
+- In TencentDB storage mode, BMAD saves documents under `bmad/<project-scope>/`
+  through the document tools. Use the rule tools for standing instructions.
+  Rule edits and deletions check the saved revision.
+- Writes go through OpenCode’s permission system. The upstream
+  `tdai_conversation_add/search` tools are unavailable because the upstream
+  archive lacks a reliable project boundary.
+
+Runtime preparation supports Node platforms, but process and vector checks
+have only run on macOS arm64. Live vendor inference and interactive runtime
+checks on Windows and Linux are unverified.
+
+## Checks and provenance
+
+```sh
+npm run check
+npm run build
+npm test                             # real local Tencent + Ollama bge-m3
+node --import tsx tests/opencode-smoke.mjs   # owned private OpenCode 2.4.3
+TENCENT_QA_CRASH=1 node --import tsx tests/opencode-smoke.mjs
+```
+
+The tests create disposable profiles under `.test-data` without using your
+OpenCode or eLLMsha profile or provider credentials. Set `OPENCODE_QA_BINARY`
+to use a different executable for the smoke test.
+
+The Tencent revision and adapter hashes are in
+[`vendor/provenance.json`](vendor/provenance.json). Dependency locks are in
+[`vendor/locks`](vendor/locks). To reuse a clean source checkout, pass
+`prepare:runtime -- --source /clean/pinned/tencent-checkout`. Add
+`--dependency-cache /prepared/platform/runtime` to reuse dependencies with
+matching locks. Git ignores the runtime, cache, `node_modules`, and test
+profiles.
+
+## License and credits
+
+Developed by [Moroz Inc.](https://moroz.cc). The original Moroz Inc. plugin code
+is available under the [MIT License](LICENSE-MIT). The combined plugin and reused
+eLLMsha adapters remain [AGPL-3.0-only](LICENSE). TencentDB Agent Memory retains
+its [own MIT license](vendor/TENCENT-LICENSE). See [NOTICE.md](NOTICE.md) for
+upstream credits.
+
+This project is not affiliated with OpenCode or Anomaly.

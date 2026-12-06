@@ -1,0 +1,163 @@
+import { spawn, execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, writeFile, readFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { createServer } from "node:net";
+import { once } from "node:events";
+import path from "node:path";
+import assert from "node:assert/strict";
+import { OpenCode } from "@opencode/client";
+import { TencentMemory } from "../src/rpc.ts";
+
+await mkdir(".test-data", { recursive: true });
+const profile = await mkdtemp(path.resolve(".test-data/opencode-"));
+const workspace = path.join(profile, "project");
+await mkdir(workspace);
+execFileSync("git", ["init", "-q", workspace]);
+const config = path.join(profile, "config/opencode");
+await mkdir(config, { recursive: true });
+await writeFile(
+  path.join(config, "opencode.json"),
+  JSON.stringify({
+    plugins: [
+      {
+        package: process.cwd(),
+        options: { dataDir: path.join(profile, "memory") },
+      },
+    ],
+  }),
+);
+const probe = createServer();
+probe.listen(0, "127.0.0.1");
+await once(probe, "listening");
+const port = probe.address().port;
+await new Promise((resolve) => probe.close(resolve));
+const password = randomBytes(32).toString("hex");
+const env = {
+  PATH: process.env.PATH,
+  TMPDIR: process.env.TMPDIR ?? "/tmp",
+  HOME: profile,
+  XDG_CONFIG_HOME: path.join(profile, "config"),
+  XDG_DATA_HOME: path.join(profile, "data"),
+  XDG_CACHE_HOME: path.join(profile, "cache"),
+  XDG_STATE_HOME: path.join(profile, "state"),
+  OPENCODE_DISABLE_PROJECT_CONFIG: "1",
+  OPENCODE_DISABLE_CLAUDE_CODE: "1",
+  OPENCODE_SERVER_PASSWORD: password,
+  OPENCODE_SERVER_USERNAME: "opencode",
+};
+const log = [];
+const child = spawn(
+  process.env.OPENCODE_QA_BINARY ?? "opencode",
+  ["serve", "--hostname", "127.0.0.1", "--port", String(port)],
+  { cwd: workspace, env, stdio: ["ignore", "pipe", "pipe"] },
+);
+child.stdout.on("data", (chunk) => log.push(chunk.toString()));
+child.stderr.on("data", (chunk) => log.push(chunk.toString()));
+const client = OpenCode.make({
+  baseUrl: `http://127.0.0.1:${port}`,
+  headers: {
+    Authorization: `Basic ${Buffer.from(`opencode:${password}`).toString("base64")}`,
+  },
+});
+let status;
+try {
+  for (let i = 0; i < 120; i++) {
+    if (child.exitCode !== null || child.signalCode !== null)
+      throw new Error("Private OpenCode exited before readiness.");
+    try {
+      await client.server.info({ signal: AbortSignal.timeout(500) });
+      break;
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
+  const location = { directory: workspace };
+  let plugins;
+  for (let i = 0; i < 120; i++) {
+    plugins = await client.plugin.list({ location });
+    if (plugins.data.some((p) => JSON.stringify(p).includes("tencent"))) break;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  const installed = plugins.data.find(
+    (p) => p.id === "opencode-tencentdb-plugin",
+  );
+  assert.equal(installed?.state.status, "active", JSON.stringify(installed));
+  console.log("PLUGIN_LOAD", JSON.stringify(installed));
+  status = await client.rpc(TencentMemory).status({}, { location });
+  assert(status.ready && status.tools >= 20);
+  console.log("REAL_OPENCODE_PLUGIN_PASS", JSON.stringify(status));
+  const panel = await client.rpc(TencentMemory).panel({}, { location });
+  const ticket = await fetch(panel.url, { redirect: "manual" });
+  assert.equal(ticket.status, 200);
+  console.log("REAL_OPENCODE_PANEL_TICKET_PASS");
+  const gui = await client.plugin.gui({
+    id: "opencode-tencentdb-plugin",
+    location,
+  });
+  assert(gui.data.code.includes("Tencent Memory"));
+  console.log("REAL_OPENCODE_GUI_BUNDLE_PASS");
+  if (process.env.TENCENT_QA_KEEP === "1") {
+    await writeFile(
+      path.join(profile, "qa-session.json"),
+      JSON.stringify({ pid: child.pid, port, password, profile, workspace }),
+      { mode: 0o600 },
+    );
+    console.log("PRIVATE_QA_PROFILE", profile);
+    await once(child, "exit");
+  }
+} finally {
+  if (child.exitCode === null && child.signalCode === null) {
+    child.kill(process.env.TENCENT_QA_CRASH === "1" ? "SIGKILL" : "SIGTERM");
+    await Promise.race([
+      once(child, "exit"),
+      new Promise((resolve) => setTimeout(resolve, 10_000)),
+    ]);
+  }
+  if (child.exitCode === null && child.signalCode === null) {
+    child.kill("SIGKILL");
+    await once(child, "exit");
+  }
+  await writeFile(path.join(profile, "server.log"), log.join(""), {
+    mode: 0o600,
+  });
+  console.log("PRIVATE_OPENCODE_STOPPED");
+  const settings = JSON.parse(
+    await readFile(
+      path.join(profile, "memory/tencentdb/runtime-settings.json"),
+      "utf8",
+    ).catch(() => "{}"),
+  );
+  for (const key of ["corePort", "knowledgePort", "panelPort"])
+    if (settings[key]) {
+      let stopped = false;
+      for (let i = 0; i < 30; i++) {
+        try {
+          await fetch(`http://127.0.0.1:${settings[key]}/health`, {
+            signal: AbortSignal.timeout(300),
+          });
+        } catch {
+          stopped = true;
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+      assert(stopped, `${key} survived OpenCode shutdown`);
+    }
+  if (status)
+    await writeFile(
+      path.join(profile, "acceptance.json"),
+      JSON.stringify(
+        {
+          status: "PASS",
+          host: "OpenCode 2.4.3",
+          tools: status.tools,
+          guiBundle: true,
+          shutdown:
+            process.env.TENCENT_QA_CRASH === "1" ? "SIGKILL" : "SIGTERM",
+          allServicePortsClosed: true,
+        },
+        null,
+        2,
+      ),
+    );
+}
