@@ -1,11 +1,46 @@
 # TencentDB Memory for OpenCode
 
 TencentDB Memory adds local project memory, standing rules, and code search to
-OpenCode V2. OpenCode runs the pinned TencentDB Agent Memory services and uses
-the bundled eLLMsha adapters. You don’t need an eLLMsha installation, profile,
-or account.
+OpenCode V2. OpenCode runs the pinned TencentDB Agent Memory services locally
+using the bundled adapters.
 
-## Setup
+<a name="install-from-npm"></a>
+
+## Quick install
+
+Requires OpenCode V2, Node.js 22.20+, npm, Git, and Ollama. Run the
+[npm package](https://www.npmjs.com/package/@morozinc/opencode-tencentdb-plugin)’s
+runtime setup on the machine running the OpenCode server:
+
+```sh
+ollama pull bge-m3
+npm exec --yes --package=@morozinc/opencode-tencentdb-plugin@0.1.0 -- \
+  opencode-tencentdb-prepare --runtime-root "$HOME/.local/share/opencode/tencentdb-runtime/0.1.0"
+opencode plugin add @morozinc/opencode-tencentdb-plugin@0.1.0
+```
+
+In `~/.config/opencode/opencode.json(c)`, replace the Memory entry in `plugins`
+with the object below. Set `runtimeDir` to the absolute path printed by the
+setup command.
+
+```jsonc
+{
+  "plugins": [
+    {
+      "package": "@morozinc/opencode-tencentdb-plugin@0.1.0",
+      "options": {
+        "runtimeDir": "/absolute/path/to/tencentdb-runtime/0.1.0/darwin-arm64",
+      },
+    },
+  ],
+}
+```
+
+Run the preparation command again with a new runtime directory when upgrading
+to a release that changes the pinned runtime. Reload OpenCode after switching
+the configured package or runtime path.
+
+## Build from source
 
 Requires OpenCode **2.4.3**, Node **22.20+**, npm, and Git. The Desktop UI uses
 OpenCode’s experimental GUI plugin API. For local vector search, run Ollama
@@ -114,15 +149,14 @@ requests. If that search fails, the agent is told. The agent saves durable
 memory through explicit tool calls. Chat transcripts aren’t archived
 automatically.
 
-The tools use the same names and schemas as eLLMsha, under OpenCode’s
-`tencentdb` Code Mode namespace:
+The tools are available under OpenCode’s `tencentdb` Code Mode namespace:
 
 - Memory: `tdai_context`, `tdai_memory_search`, `tdai_memory_write`, `tdai_core_read`.
 - Documents: `tdai_scenario_list`, `tdai_scenario_read`, `tdai_scenario_write`.
 - Standing rules: `tdai_rules_read`, `tdai_global_rule_write`, `tdai_global_rule_delete`, `tdai_project_rule_write`, `tdai_project_rule_delete`.
 - Wiki: `tdai_knowledge_catalog`, `tdai_wiki_ingest`, `tdai_wiki_search`, `tdai_wiki_read`.
 - Code: `tdai_code_index`, `tdai_code_search`, `tdai_code_explore`, `tdai_code_impact`, `tdai_project_repositories`, `tdai_project_index`, `tdai_project_code_search`, `tdai_code_runtime`.
-- Questions: `ellmsha_ask_user` calls OpenCode’s native question tool.
+- Questions use OpenCode’s native question tool.
 
 ### Scopes and permissions
 
@@ -156,8 +190,8 @@ TENCENT_QA_CRASH=1 node --import tsx tests/opencode-smoke.mjs
 ```
 
 The tests create disposable profiles under `.test-data` without using your
-OpenCode or eLLMsha profile or provider credentials. Set `OPENCODE_QA_BINARY`
-to use a different executable for the smoke test.
+OpenCode profile or provider credentials. Set `OPENCODE_QA_BINARY` to use a
+different executable for the smoke test.
 
 The Tencent revision and adapter hashes are in
 [`vendor/provenance.json`](vendor/provenance.json). Dependency locks are in
@@ -171,7 +205,7 @@ profiles.
 
 Developed by [Moroz Inc.](https://moroz.cc). The original Moroz Inc. plugin code
 is available under the [MIT License](LICENSE-MIT). The combined plugin and reused
-eLLMsha adapters remain [AGPL-3.0-only](LICENSE). TencentDB Agent Memory retains
+adapters remain [AGPL-3.0-only](LICENSE). TencentDB Agent Memory retains
 its [own MIT license](vendor/TENCENT-LICENSE). See [NOTICE.md](NOTICE.md) for
 upstream credits.
 

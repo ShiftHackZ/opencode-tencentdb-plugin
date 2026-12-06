@@ -1,9 +1,23 @@
 {
-  "name": "opencode-tencentdb-plugin",
+  "name": "@morozinc/opencode-tencentdb-plugin",
   "version": "0.1.0",
   "description": "Independent TencentDB memory lifecycle, scoped tools and panel for OpenCode V2.",
   "license": "AGPL-3.0-only",
+  "repository": "git+https://github.com/ShiftHackZ/opencode-tencentdb-plugin.git",
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "tencentdb",
+    "memory"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "type": "module",
+  "bin": {
+    "opencode-tencentdb-prepare": "./scripts/prepare-runtime.mjs"
+  },
   "exports": {
     ".": "./src/index.ts",
     "./gui-experimental": "./dist/gui-experimental.cjs",
@@ -13,14 +27,12 @@
     "src",
     "dist",
     "vendor",
-    "scripts",
+    "scripts/prepare-runtime.mjs",
+    "docs/screenshots",
     "LICENSE",
     "LICENSE-MIT",
     "NOTICE.md",
-    "README.md",
-    "tests",
-    "tsconfig.json",
-    "vite.config.ts"
+    "README.md"
   ],
   "scripts": {
     "build": "node scripts/build.mjs && vite build",

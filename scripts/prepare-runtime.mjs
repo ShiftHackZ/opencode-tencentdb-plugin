@@ -1,5 +1,6 @@
+#!/usr/bin/env node
 import fs from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -14,13 +15,48 @@ const arg = (name) => {
   const i = process.argv.indexOf(name);
   return i < 0 ? undefined : process.argv[i + 1];
 };
-const target = path.join(
-  root,
-  "runtime",
-  `${process.platform}-${process.arch}`,
-);
-const cache = path.join(root, "runtime", "cache");
+const runtimeRoot = arg("--runtime-root");
+if (
+  process.argv.includes("--runtime-root") &&
+  (!runtimeRoot || runtimeRoot.startsWith("--"))
+)
+  throw new Error("--runtime-root requires a directory.");
+const output = runtimeRoot
+  ? path.resolve(runtimeRoot)
+  : path.join(root, "runtime");
+const platform = `${process.platform}-${process.arch}`;
+const destination = path.join(output, platform);
 const version = "22.20.0";
+const manifest = {
+  node: version,
+  platform: process.platform,
+  arch: process.arch,
+  format: 1,
+  source: provenance.tencent,
+};
+if (runtimeRoot && existsSync(destination)) {
+  const existing = await fs
+    .readFile(path.join(destination, "runtime.json"), "utf8")
+    .catch(() => "");
+  if (existing !== JSON.stringify(manifest))
+    throw new Error(
+      "The runtime directory is incomplete or contains a different revision. Choose a new --runtime-root.",
+    );
+  console.log(
+    `TencentDB runtime already prepared. Set runtimeDir to: ${destination}`,
+  );
+  process.exit(0);
+}
+await fs.mkdir(output, { recursive: true });
+const target = runtimeRoot
+  ? await fs.mkdtemp(path.join(output, `.${platform}-`))
+  : destination;
+const cache = runtimeRoot
+  ? path.join(target, ".build-cache")
+  : path.join(output, "cache");
+const runtimeManifest = path.join(target, "runtime.json");
+if (runtimeRoot)
+  process.on("exit", () => rmSync(target, { recursive: true, force: true }));
 const nodeName = process.platform === "win32" ? "node.exe" : "node";
 const node = path.join(target, "bin", nodeName);
 const run = (command, args, cwd) =>
@@ -156,13 +192,13 @@ for (const name of ["MemoryCore", "MemoryKnowledge", "MemoryPanel"]) {
   delete pkg.peerDependenciesMeta;
   delete pkg.scripts;
   pkg.dependencies.tsx = "^4.21.0";
-  const manifest = JSON.stringify(pkg, null, 2);
+  const serviceManifest = JSON.stringify(pkg, null, 2);
   const lock = await fs.readFile(
     path.join(root, "vendor/locks", `${name}.json`),
     "utf8",
   );
   const fingerprint = createHash("sha256")
-    .update(manifest)
+    .update(serviceManifest)
     .update(lock)
     .digest("hex");
   const stamp = path.join(dest, ".dependency-manifest");
@@ -182,7 +218,7 @@ for (const name of ["MemoryCore", "MemoryKnowledge", "MemoryPanel"]) {
     );
     await fs.writeFile(stamp, fingerprint);
   }
-  await fs.writeFile(path.join(dest, "package.json"), manifest);
+  await fs.writeFile(path.join(dest, "package.json"), serviceManifest);
   await fs.writeFile(path.join(dest, "package-lock.json"), lock);
   if (
     (await fs.readFile(stamp, "utf8").catch(() => "")) !== fingerprint ||
@@ -235,13 +271,18 @@ await fs.copyFile(
 run(node, [npm, "ci", "--no-audit", "--no-fund"], web);
 run(node, [npm, "run", "build"], web);
 await fs.rm(path.join(web, "node_modules"), { recursive: true, force: true });
+if (runtimeRoot) await fs.rm(cache, { recursive: true, force: true });
 // fs.cp otherwise rewrites relative links to their old absolute source paths.
+const realTarget = await fs.realpath(target);
 async function checkLinks(directory) {
   for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
     const file = path.join(directory, entry.name);
     if (entry.isSymbolicLink()) {
       const destination = await fs.realpath(file);
-      if (destination !== target && !destination.startsWith(target + path.sep))
+      if (
+        destination !== realTarget &&
+        !destination.startsWith(realTarget + path.sep)
+      )
         throw new Error(`Runtime has an outside symlink: ${file}`);
     } else if (entry.isDirectory()) await checkLinks(file);
   }
@@ -251,14 +292,7 @@ await fs.copyFile(
   path.join(root, "vendor/runner.mjs"),
   path.join(target, "runner.mjs"),
 );
-await fs.writeFile(
-  path.join(target, "runtime.json"),
-  JSON.stringify({
-    node: version,
-    platform: process.platform,
-    arch: process.arch,
-    format: 1,
-    source: provenance.tencent,
-  }),
-);
-console.log(`Independent Tencent runtime prepared: ${target}`);
+await fs.writeFile(`${runtimeManifest}.partial`, JSON.stringify(manifest));
+await fs.rename(`${runtimeManifest}.partial`, runtimeManifest);
+if (runtimeRoot) await fs.rename(target, destination);
+console.log(`TencentDB runtime prepared. Set runtimeDir to: ${destination}`);
