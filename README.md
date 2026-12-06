@@ -14,9 +14,9 @@ runtime setup on the machine running the OpenCode server:
 
 ```sh
 ollama pull bge-m3
-npm exec --yes --package=@morozinc/opencode-tencentdb-plugin@0.1.0 -- \
-  opencode-tencentdb-prepare --runtime-root "$HOME/.local/share/opencode/tencentdb-runtime/0.1.0"
-opencode plugin add @morozinc/opencode-tencentdb-plugin@0.1.0
+npm exec --yes --package=@morozinc/opencode-tencentdb-plugin@0.1.1 -- \
+  opencode-tencentdb-prepare --runtime-root "$HOME/.local/share/opencode/tencentdb-runtime/0.1.1"
+opencode plugin add @morozinc/opencode-tencentdb-plugin@0.1.1
 ```
 
 In `~/.config/opencode/opencode.json(c)`, replace the Memory entry in `plugins`
@@ -27,9 +27,9 @@ setup command.
 {
   "plugins": [
     {
-      "package": "@morozinc/opencode-tencentdb-plugin@0.1.0",
+      "package": "@morozinc/opencode-tencentdb-plugin@0.1.1",
       "options": {
-        "runtimeDir": "/absolute/path/to/tencentdb-runtime/0.1.0/darwin-arm64",
+        "runtimeDir": "/absolute/path/to/tencentdb-runtime/0.1.1/darwin-arm64",
       },
     },
   ],

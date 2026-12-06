@@ -1,6 +1,6 @@
 {
   "name": "@morozinc/opencode-tencentdb-plugin",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Independent TencentDB memory lifecycle, scoped tools and panel for OpenCode V2.",
   "license": "AGPL-3.0-only",
   "repository": "git+https://github.com/ShiftHackZ/opencode-tencentdb-plugin.git",
