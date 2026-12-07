@@ -8,15 +8,14 @@ using the bundled adapters.
 
 ## Quick install
 
-Requires OpenCode V2, Node.js 22.20+, npm, Git, and Ollama. Run the
+Requires OpenCode V2, Node.js 22.20+, npm, and Git. Run the
 [npm package](https://www.npmjs.com/package/@morozinc/opencode-tencentdb-plugin)’s
 runtime setup on the machine running the OpenCode server:
 
 ```sh
-ollama pull bge-m3
-npm exec --yes --package=@morozinc/opencode-tencentdb-plugin@0.1.1 -- \
-  opencode-tencentdb-prepare --runtime-root "$HOME/.local/share/opencode/tencentdb-runtime/0.1.1"
-opencode plugin add @morozinc/opencode-tencentdb-plugin@0.1.1
+npm exec --yes --package=@morozinc/opencode-tencentdb-plugin@0.1.2 -- \
+  opencode-tencentdb-prepare --runtime-root "$HOME/.local/share/opencode/tencentdb-runtime/0.1.2"
+opencode plugin add @morozinc/opencode-tencentdb-plugin@0.1.2
 ```
 
 In `~/.config/opencode/opencode.json(c)`, replace the Memory entry in `plugins`
@@ -27,9 +26,9 @@ setup command.
 {
   "plugins": [
     {
-      "package": "@morozinc/opencode-tencentdb-plugin@0.1.1",
+      "package": "@morozinc/opencode-tencentdb-plugin@0.1.2",
       "options": {
-        "runtimeDir": "/absolute/path/to/tencentdb-runtime/0.1.1/darwin-arm64",
+        "runtimeDir": "/absolute/path/to/tencentdb-runtime/0.1.2/darwin-arm64",
       },
     },
   ],
@@ -38,16 +37,15 @@ setup command.
 
 Run the preparation command again with a new runtime directory when upgrading
 to a release that changes the pinned runtime. Reload OpenCode after switching
-the configured package or runtime path.
+the configured package or runtime path. For local vector search, follow
+[Change the embedding model](#change-the-embedding-model) to set up LM Studio.
 
 ## Build from source
 
 Requires OpenCode **2.4.3**, Node **22.20+**, npm, and Git. The Desktop UI uses
-OpenCode’s experimental GUI plugin API. For local vector search, run Ollama
-with `bge-m3` (1024 dimensions):
+OpenCode’s experimental GUI plugin API.
 
 ```sh
-ollama pull bge-m3
 npm ci
 npm run build
 npm run prepare:runtime
@@ -102,12 +100,19 @@ project session, you can also open **Tencent Memory** in the side panel.
 
 ### Change the embedding model
 
-The default is Ollama’s OpenAI-compatible `http://127.0.0.1:11434/v1` with
-`bge-m3` and 1024 dimensions. Enter the endpoint, model, and optional API key,
-check the connection, then choose **Rebuild index**. The plugin pauses the
-services while it builds a new index. It switches over after success and keeps
-the previous index and settings as a backup. If the rebuild fails, it restores
-the previous configuration.
+For local vector search, download a BGE-M3 embedding model in
+[LM Studio](https://lmstudio.ai/) and start its local server on port 1234.
+New profiles use `http://127.0.0.1:1234/v1` and
+`text-embedding-bge-m3` (1024 dimensions). Use the model ID shown by LM Studio
+if your download has a different ID.
+
+Existing profiles keep their saved endpoint until you change it under
+**Settings > Tencent Memory > Embedding**. Enter the endpoint and model ID
+and leave the API key blank for an unauthenticated local server. Select
+**Check connection**, then **Rebuild index**. The plugin pauses the services
+while it rebuilds. It switches over after success and keeps the previous
+index and settings as a backup. If the rebuild fails, it restores the previous
+configuration.
 
 ## Runtime and storage
 
@@ -134,9 +139,10 @@ job ends if its OpenCode server exits.
 OpenCode loads all active global and current-project rules before accepting a
 prompt and sending model requests. It checks the source and revision of each
 rule, then sends them as one section. If loading fails or the rules are too
-large, the request stops. The agent gets the rules in context and can skip
-calling `tdai_rules_read` again for that request. Normal OpenCode permissions
-still govern actions.
+large, the request stops. If the memory runtime could not start, the next
+request retries startup in the same OpenCode process. The agent gets the rules
+in context and can skip calling `tdai_rules_read` again for that request.
+Normal OpenCode permissions still govern actions.
 
 [TencentDB Rules](https://github.com/ShiftHackZ/opencode-tencentdb-rules-plugin) edits the same
 rules through `rulesList`, `rulesChange`, and `rulesHistory`. Its load history
@@ -184,14 +190,19 @@ checks on Windows and Linux are unverified.
 ```sh
 npm run check
 npm run build
-npm test                             # real local Tencent + Ollama bge-m3
+npm test                             # real local Tencent + LM Studio BGE-M3
 node --import tsx tests/opencode-smoke.mjs   # owned private OpenCode 2.4.3
 TENCENT_QA_CRASH=1 node --import tsx tests/opencode-smoke.mjs
+TENCENT_QA_RECOVERY_MODEL=qwen3-4b-instruct node --import tsx tests/opencode-smoke.mjs
 ```
 
 The tests create disposable profiles under `.test-data` without using your
 OpenCode profile or provider credentials. Set `OPENCODE_QA_BINARY` to use a
 different executable for the smoke test.
+Set `TENCENT_QA_RECOVERY_MODEL` to a chat model served by LM Studio to check
+that a blocked session recovers in the same process when the runtime becomes
+available. Load the model with enough context for OpenCode’s system prompt
+and tool definitions, for example 32K.
 
 The Tencent revision and adapter hashes are in
 [`vendor/provenance.json`](vendor/provenance.json). Dependency locks are in

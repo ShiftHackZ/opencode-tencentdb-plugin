@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline";
+import { defaultEmbedding } from "../../../src/embedding-defaults";
 import {
   type nativeConfig,
   readJson,
@@ -101,7 +102,7 @@ function inputConfig(input: unknown) {
   const apiKey =
     value.apiKey ||
     (isSameEndpoint ? previous.apiKey : "") ||
-    (isLocalEndpoint ? "ollama" : "");
+    (isLocalEndpoint ? defaultEmbedding.apiKey : "");
   if (!apiKey)
     throw new Error(
       "An API key is required for a new remote embedding endpoint",

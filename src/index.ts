@@ -50,47 +50,63 @@ export default Plugin.define({
       name: path.basename(ctx.location.project.canonical),
       roots: [await realpath(ctx.location.project.canonical)],
     };
-    let owned: Awaited<ReturnType<typeof acquire>>;
-    try {
-      owned = await acquire(options);
-    } catch (cause) {
-      console.error("[Tencent Memory] Startup failed:", cause);
-      const error =
-        "Tencent Memory could not start. Prepare the runtime and check its private logs, then reload OpenCode. Requests are blocked until standing rules can be loaded.";
-      const deny = () => {
-        throw new Error(error);
-      };
-      for (const hook of [
-        "prompt",
-        "context",
-        "compaction",
-        "title",
-        "generate",
-      ] as const)
-        await ctx.session.hook(hook, deny);
-      await ctx.rpc.register(TencentMemory, {
-        rulesList: async (_, rpc) => rpc.error("rules_error", error, {}),
-        rulesChange: async (_, rpc) => rpc.error("rules_error", error, {}),
-        rulesHistory: async (_, rpc) => rpc.error("rules_error", error, {}),
-        status: async () => ({
-          ready: false,
-          dataDir: options.dataDir ?? "(default)",
-          tools: 0,
-          error,
-        }),
-        panel: async () => deny(),
-        readBmadArtifact: async () => deny(),
-        repositories: async () => deny(),
-        index: async () => deny(),
-        embeddingStatus: async () => deny(),
-        probeEmbedding: async () => deny(),
-        applyEmbedding: async () => deny(),
-      });
-      return;
-    }
-    const { runtime } = owned;
     const scope = project.project_id ? memoryScope(project.workspace) : null;
-    const memory = runtime.client();
+    let tools: Tool[] = [];
+    let startup: ReturnType<typeof startServices> | undefined;
+    let isClosing = false;
+    async function startServices() {
+      const owned = await acquire(options);
+      const { runtime } = owned;
+      const memory = runtime.client();
+      const client = new Client({ name: pluginID, version: "0.1.0" });
+      let server: Awaited<ReturnType<typeof createServer>> | undefined;
+      const close = async () => {
+        try {
+          await client.close();
+          await server?.close();
+        } finally {
+          await owned.release();
+        }
+      };
+      try {
+        server = await createServer(runtime.config);
+        const [caller, service] = InMemoryTransport.createLinkedPair();
+        await server.connect(service);
+        await client.connect(caller);
+        const listed: Tool[] = [];
+        let cursor: string | undefined;
+        do {
+          const result = await client.listTools({ cursor });
+          listed.push(...result.tools);
+          cursor = result.nextCursor;
+        } while (cursor);
+        if (!isClosing) {
+          tools = listed;
+          await ctx.tool.reload();
+        }
+        return { runtime, memory, client, close };
+      } catch (cause) {
+        tools = [];
+        await close();
+        throw cause;
+      }
+    }
+    function services() {
+      if (isClosing) throw new Error("Tencent Memory is shutting down.");
+      return (startup ??= startServices().catch((cause) => {
+        startup = undefined;
+        console.error("[Tencent Memory] Startup failed:", cause);
+        throw new Error(
+          "Tencent Memory could not start. Check its private runtime logs and retry. Requests are blocked until standing rules can be loaded.",
+          { cause },
+        );
+      }));
+    }
+    async function closeServices() {
+      isClosing = true;
+      const active = await startup?.catch(() => undefined);
+      await active?.close();
+    }
     const models = new Map<string, Model>();
     const historyKey = (sessionID: string) => `rules/v1/history/${sessionID}`;
     const history = async (sessionID: string) =>
@@ -98,6 +114,7 @@ export default Plugin.define({
     async function listRules(selectedScope: "global" | "project") {
       if (selectedScope === "project" && !scope)
         return { project: null, rules: [] };
+      const { memory } = await services();
       const snapshot = await readRules(memory, project);
       return {
         project: selectedScope === "project" ? project.workspace : null,
@@ -115,21 +132,7 @@ export default Plugin.define({
           }),
       };
     }
-    const client = new Client({ name: pluginID, version: "0.1.0" });
-    let server: Awaited<ReturnType<typeof createServer>> | undefined;
     try {
-      server = await createServer(runtime.config);
-      const [caller, service] = InMemoryTransport.createLinkedPair();
-      await server.connect(service);
-      await client.connect(caller);
-      const tools: Tool[] = [];
-      let cursor: string | undefined;
-      do {
-        const result = await client.listTools({ cursor });
-        tools.push(...result.tools);
-        cursor = result.nextCursor;
-      } while (cursor);
-
       const bound = (sessionID: string, context?: ToolContext): Binding => ({
         project,
         async generation() {
@@ -139,6 +142,7 @@ export default Plugin.define({
               "Memory generation requires this session’s selected model. Send a prompt first.",
             );
           const selected = { ...model };
+          const { runtime } = await services();
           return runtime.generation(selected, async (prompt, signal) => {
             const result = await ctx.experimental.generate.text(
               { model: selected, prompt },
@@ -149,6 +153,7 @@ export default Plugin.define({
         },
         async host(route, mutation, questions) {
           if (route === "project/context") return project;
+          const { memory } = await services();
           if (route === "rules/read") return readRules(memory, project);
           if (/^rules\/(global|project)\/(write|delete)$/.test(route))
             return changeRule(memory, project, mutation);
@@ -186,6 +191,7 @@ export default Plugin.define({
       });
 
       await ctx.tool.transform((editor) => {
+        if (!tools.length) return;
         editor.namespace({
           name: "tencentdb",
           description:
@@ -255,6 +261,7 @@ export default Plugin.define({
                   metadata: args,
                   save: [],
                 });
+              const { client } = await services();
               const result = await runWithBinding(
                 bound(context.sessionID, context),
                 () =>
@@ -289,6 +296,7 @@ export default Plugin.define({
       ) => {
         const shouldRecall = kind === "context";
         if (shouldRecall) models.set(event.sessionID, { ...event.model });
+        const { memory } = await services();
         const snapshot = await readRules(memory, project); // Fail closed. No stale success or semantic substitute.
         for (let i = event.system.length - 1; i >= 0; i--) {
           const part = event.system[i];
@@ -368,6 +376,7 @@ export default Plugin.define({
         }
       };
       await ctx.session.hook("prompt", async () => {
+        const { memory } = await services();
         await readRules(memory, project);
       });
       await ctx.session.hook("context", (event) => inject(event, "context"));
@@ -383,6 +392,7 @@ export default Plugin.define({
       ): Promise<T> => {
         if (!project.project_id)
           throw new Error("Open a project to manage code indexes");
+        const { client } = await services();
         const response = await runWithBinding(bound("tencent-memory-ui"), () =>
           client.callTool({ name, arguments: args }),
         );
@@ -402,6 +412,7 @@ export default Plugin.define({
           ),
         rulesChange: async (input, rpc) => {
           try {
+            const { memory } = await services();
             await changeRule(memory, project, {
               action: input.action,
               scope: input.scope,
@@ -427,6 +438,17 @@ export default Plugin.define({
           }
         },
         status: async () => {
+          const active = await services().catch((cause) => ({
+            error: message(cause),
+          }));
+          if ("error" in active)
+            return {
+              ready: false,
+              dataDir: options.dataDir ?? "(default)",
+              tools: 0,
+              error: active.error,
+            };
+          const { runtime } = active;
           const settings = JSON.parse(
             await readFile(
               path.join(runtime.dataDir, "tencentdb/runtime-settings.json"),
@@ -446,8 +468,9 @@ export default Plugin.define({
             },
           };
         },
-        panel: async () => ({ url: runtime.panel() }),
+        panel: async () => ({ url: (await services()).runtime.panel() }),
         async readBmadArtifact({ path }) {
+          const { memory } = await services();
           const artifact = bmadArtifact.parse(
             await memory.call("scenario/read", { path }),
           );
@@ -458,10 +481,12 @@ export default Plugin.define({
             ),
           };
         },
-        embeddingStatus: async () => runtime.embeddingStatus(),
-        probeEmbedding: async (input) => runtime.probeEmbedding(input),
+        embeddingStatus: async () =>
+          (await services()).runtime.embeddingStatus(),
+        probeEmbedding: async (input) =>
+          (await services()).runtime.probeEmbedding(input),
         applyEmbedding: async (input) => {
-          runtime.applyEmbedding(input);
+          (await services()).runtime.applyEmbedding(input);
           return { started: true };
         },
         repositories: async () =>
@@ -469,15 +494,11 @@ export default Plugin.define({
         index: async ({ repository }) =>
           projectTool("tdai_project_index", { repository }, indexResultSchema),
       });
-      return async () => {
-        await client.close();
-        await server?.close();
-        await owned.release();
-      };
+      // Keep the hooks installed if startup fails so the next request can retry.
+      await services().catch(() => {});
+      return closeServices;
     } catch (cause) {
-      await client.close();
-      await server?.close();
-      await owned.release();
+      await closeServices();
       throw cause;
     }
   },

@@ -1,5 +1,5 @@
 import { spawn, execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, writeFile, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile, readFile, unlink } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:net";
 import { once } from "node:events";
@@ -10,6 +10,13 @@ import { TencentMemory } from "../src/rpc.ts";
 
 await mkdir(".test-data", { recursive: true });
 const profile = await mkdtemp(path.resolve(".test-data/opencode-"));
+const recoveryModel = process.env.TENCENT_QA_RECOVERY_MODEL;
+const dataDir = path.join(profile, "memory");
+const runtimeLock = path.join(dataDir, "runtime.lock");
+if (recoveryModel) {
+  await mkdir(dataDir);
+  await writeFile(runtimeLock, JSON.stringify({ pid: process.pid }));
+}
 const workspace = path.join(profile, "project");
 await mkdir(workspace);
 execFileSync("git", ["init", "-q", workspace]);
@@ -21,7 +28,7 @@ await writeFile(
     plugins: [
       {
         package: process.cwd(),
-        options: { dataDir: path.join(profile, "memory") },
+        options: { dataDir },
       },
     ],
   }),
@@ -83,10 +90,50 @@ try {
   );
   assert.equal(installed?.state.status, "active", JSON.stringify(installed));
   console.log("PLUGIN_LOAD", JSON.stringify(installed));
-  status = await client.rpc(TencentMemory).status({}, { location });
+  const memory = client.rpc(TencentMemory);
+  if (recoveryModel) {
+    assert.equal((await memory.status({}, { location })).ready, false);
+    const { id: sessionID } = await client.session.create({
+      location,
+      model: { providerID: "lmstudio", id: recoveryModel },
+    });
+    const prompt = () =>
+      client.session.prompt({
+        sessionID,
+        text: 'Reply with the single word "Recovered".',
+      });
+    await assert.rejects(prompt);
+    assert(
+      !(await client.session.context({ sessionID })).some(
+        (message) => message.type === "user",
+      ),
+    );
+    await unlink(runtimeLock);
+    await prompt();
+    await client.experimental.session.wait(
+      { sessionID },
+      { signal: AbortSignal.timeout(90_000) },
+    );
+    const messages = await client.session.context({ sessionID });
+    assert(
+      messages.some(
+        (message) =>
+          message.type === "assistant" &&
+          message.content.some(
+            (part) => part.type === "text" && /recovered/i.test(part.text),
+          ),
+      ),
+    );
+    const history = await memory.rulesHistory({ sessionID }, { location });
+    assert(
+      history.some((entry) => entry.text.includes("TencentDB standing rules:")),
+    );
+    console.log("REAL_OPENCODE_SAME_SESSION_RECOVERY_PASS");
+  }
+  status = await memory.status({}, { location });
   assert(status.ready && status.tools >= 20);
   console.log("REAL_OPENCODE_PLUGIN_PASS", JSON.stringify(status));
-  const panel = await client.rpc(TencentMemory).panel({}, { location });
+  const panel = await memory.panel({}, { location });
   const ticket = await fetch(panel.url, { redirect: "manual" });
   assert.equal(ticket.status, 200);
   console.log("REAL_OPENCODE_PANEL_TICKET_PASS");

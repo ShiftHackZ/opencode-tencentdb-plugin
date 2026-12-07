@@ -21,6 +21,7 @@ test(
     );
     const hooks: Record<string, (event: any) => Promise<void>> = {};
     const tools = new Map<string, any>();
+    let editTools: ((editor: any) => void) | undefined;
     const stored = new Map<string, unknown>();
     let rpc: any;
     let approved = true,
@@ -40,13 +41,18 @@ test(
         },
       },
       tool: {
-        transform: async (edit: any) =>
-          edit({
+        transform: async (edit: (editor: any) => void) => {
+          editTools = edit;
+        },
+        reload: async () => {
+          tools.clear();
+          editTools?.({
             namespace() {},
             add(tool: any) {
               tools.set(tool.name, tool);
             },
-          }),
+          });
+        },
       },
       permission: {
         assert: async () => {
@@ -164,16 +170,17 @@ test(
 
 test("missing runtime blocks prompts instead of silently dropping rules", async () => {
   const directory = await mkdtemp(path.resolve(".test-data/missing-"));
-  const hooks: Record<string, () => void> = {};
+  const hooks: Record<string, () => Promise<void>> = {};
   let methods: any;
   await plugin.setup({
     options: { dataDir: directory, runtimeDir: path.join(directory, "absent") },
     location: { project: { id: "qa", canonical: directory } },
     session: {
-      hook: async (name: string, callback: () => void) => {
+      hook: async (name: string, callback: () => Promise<void>) => {
         hooks[name] = callback;
       },
     },
+    tool: { transform: async () => {} },
     rpc: {
       register: async (_definition: unknown, handlers: unknown) => {
         methods = handlers;
@@ -181,5 +188,5 @@ test("missing runtime blocks prompts instead of silently dropping rules", async 
     },
   } as unknown as Context);
   assert.equal((await methods.status()).ready, false);
-  assert.throws(() => hooks.prompt(), /blocked/);
+  await assert.rejects(hooks.prompt, /blocked/);
 });

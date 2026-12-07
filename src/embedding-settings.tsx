@@ -7,6 +7,7 @@ import {
   Show,
 } from "solid-js";
 import { TencentMemory } from "./rpc.js";
+import { defaultEmbedding } from "./embedding-defaults.js";
 
 export function EmbeddingSettings() {
   const ctx = usePlugin();
@@ -130,7 +131,7 @@ export function EmbeddingSettings() {
       </ui.SettingsRow>
       <ui.SettingsRow
         title="API key"
-        description="Leave blank to keep the current key for the same endpoint."
+        description="Leave blank for unauthenticated local servers or to keep the current key for this endpoint."
       >
         <ui.TextInput
           label="Embedding API key"
@@ -144,12 +145,13 @@ export function EmbeddingSettings() {
         <div style={{ display: "flex", gap: "8px", "flex-wrap": "wrap" }}>
           <ui.Button
             onClick={() => {
-              setBaseUrl("http://127.0.0.1:11434/v1");
+              setBaseUrl(defaultEmbedding.baseUrl);
+              setModel(defaultEmbedding.model);
               setApiKey("");
             }}
             disabled={changing()}
           >
-            Ollama endpoint
+            LM Studio defaults
           </ui.Button>
           <ui.Button
             onClick={() => void check()}

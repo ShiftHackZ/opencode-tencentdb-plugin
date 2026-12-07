@@ -9,6 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import { defaultEmbedding } from "../../../src/embedding-defaults";
 
 export function savePrivate(file: string, value: unknown): void {
   mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
@@ -39,16 +40,7 @@ export function nativeConfig(userData: string) {
     corePort: 8420,
     knowledgePort: 8424,
     panelPort: 8125,
-    embedding: {
-      provider: "openai",
-      baseUrl: "http://127.0.0.1:11434/v1",
-      apiKey: "ollama",
-      model: "bge-m3",
-      dimensions: 1024,
-      sendDimensions: false,
-      maxInputChars: 8192,
-      timeoutMs: 60000,
-    },
+    embedding: defaultEmbedding,
     knowledgeWorkspaces: [] as Array<{ hostPath: string; servicePath: string }>,
   });
   for (const port of [

@@ -10,6 +10,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
+import { defaultEmbedding } from "./embedding-defaults.js";
 import {
   nativeConfig,
   configureEmbeddingRuntime,
@@ -136,16 +137,7 @@ export class Runtime {
               corePort,
               knowledgePort,
               panelPort,
-              embedding: {
-                provider: "openai",
-                baseUrl: "http://127.0.0.1:11434/v1",
-                apiKey: "ollama",
-                model: "bge-m3",
-                dimensions: 1024,
-                sendDimensions: false,
-                maxInputChars: 8192,
-                timeoutMs: 60000,
-              },
+              embedding: defaultEmbedding,
               knowledgeWorkspaces: [],
             },
             null,
