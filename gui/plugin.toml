@@ -1,0 +1,7 @@
+#:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
+id = "opencode-tencentdb-plugin"
+name = "Tencent Memory"
+version = "0.2.0"
+contract = "1.22"
+entry = "init.ts"
+capabilities = ["server-rpc", "embeds"]
