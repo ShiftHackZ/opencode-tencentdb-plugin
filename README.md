@@ -8,14 +8,14 @@ using the bundled adapters.
 
 ## Quick install
 
-Requires OpenCode V2, Node.js 22.20+, npm, and Git. Run the
+Requires OpenCode 2.6.4, Node.js 22.20+, npm, and Git. Run the
 [npm package](https://www.npmjs.com/package/@morozinc/opencode-tencentdb-plugin)’s
 runtime setup on the machine running the OpenCode server:
 
 ```sh
-npm exec --yes --package=@morozinc/opencode-tencentdb-plugin@0.1.2 -- \
-  opencode-tencentdb-prepare --runtime-root "$HOME/.local/share/opencode/tencentdb-runtime/0.1.2"
-opencode plugin add @morozinc/opencode-tencentdb-plugin@0.1.2
+npm exec --yes --package=@morozinc/opencode-tencentdb-plugin@0.2.0 -- \
+  opencode-tencentdb-prepare --runtime-root "$HOME/.local/share/opencode/tencentdb-runtime/0.2.0"
+opencode plugin add @morozinc/opencode-tencentdb-plugin@0.2.0
 ```
 
 In `~/.config/opencode/opencode.json(c)`, replace the Memory entry in `plugins`
@@ -26,9 +26,9 @@ setup command.
 {
   "plugins": [
     {
-      "package": "@morozinc/opencode-tencentdb-plugin@0.1.2",
+      "package": "@morozinc/opencode-tencentdb-plugin@0.2.0",
       "options": {
-        "runtimeDir": "/absolute/path/to/tencentdb-runtime/0.1.2/darwin-arm64",
+        "runtimeDir": "/absolute/path/to/tencentdb-runtime/0.2.0/darwin-arm64",
       },
     },
   ],
@@ -40,10 +40,12 @@ to a release that changes the pinned runtime. Reload OpenCode after switching
 the configured package or runtime path. For local vector search, follow
 [Change the embedding model](#change-the-embedding-model) to set up LM Studio.
 
-## Build from source
+Enable **Tencent Memory** when Desktop prompts. The Rune UI uses `server-rpc`
+for memory, settings and indexing, and `embeds` for the local Memory Hub.
+If you use [TencentDB Rules](https://github.com/ShiftHackZ/opencode-tencentdb-rules-plugin),
+update both plugins to 0.2.0 together. Keep your existing data directory.
 
-Requires OpenCode **2.4.3**, Node **22.20+**, npm, and Git. The Desktop UI uses
-OpenCode’s experimental GUI plugin API.
+## Build from source
 
 ```sh
 npm ci
@@ -83,8 +85,9 @@ Folders that OpenCode assigns to its global project only get global memory.
 
 ## Usage
 
-Open **Settings > Tencent Memory** or run **Open Tencent Memory**. From a local
-project session, you can also open **Tencent Memory** in the side panel.
+Open **Settings > Tencent Memory** or run **Open Tencent Memory**. Choose
+**Open Memory Hub** to browse the hub in a dialog. From a local project session,
+you can also open **Tencent Memory** in the side panel.
 
 - **Memory Hub** opens Tencent’s Chat Memory, Wiki, Skills, and Code Graph in
   OpenCode. The embedded hub can see the whole local database. Agent tools
@@ -93,8 +96,9 @@ project session, you can also open **Tencent Memory** in the side panel.
 - **Code Indexes** finds Git repositories within three folder levels of the
   current workspace. Index one repository or choose **Index all**. Use
   **Refresh** to check progress and errors.
-- **Settings** shows the local runtime and lets you change the embedding
-  endpoint, model, and dimensions.
+- **Settings > Tencent Memory** shows the local runtime and lets you change
+  the embedding endpoint and model. **Check connection** verifies the model’s
+  dimensions.
 
 ![Tencent Memory Code Indexes tab showing the discovered weather widget demo repository](docs/screenshots/code-indexes.png)
 
@@ -150,8 +154,9 @@ shows the last ten changes to the exact rules sent to the session, along with
 the request type. Update both plugins together. OpenCode continues to manage
 repository skills, `AGENTS.md`, and `CLAUDE.md`.
 
-TencentDB also searches for a limited amount of relevant history for primary
-requests. If that search fails, the agent is told. The agent saves durable
+For primary requests, TencentDB automatically searches the active project and
+global memory, even when several projects share one server. If that search
+fails, the agent is told. The agent saves durable
 memory through explicit tool calls. Chat transcripts aren’t archived
 automatically.
 
@@ -191,7 +196,7 @@ checks on Windows and Linux are unverified.
 npm run check
 npm run build
 npm test                             # real local Tencent + LM Studio BGE-M3
-node --import tsx tests/opencode-smoke.mjs   # owned private OpenCode 2.4.3
+node --import tsx tests/opencode-smoke.mjs   # owned private OpenCode 2.6.4
 TENCENT_QA_CRASH=1 node --import tsx tests/opencode-smoke.mjs
 TENCENT_QA_RECOVERY_MODEL=qwen3-4b-instruct node --import tsx tests/opencode-smoke.mjs
 ```
@@ -201,8 +206,9 @@ OpenCode profile or provider credentials. Set `OPENCODE_QA_BINARY` to use a
 different executable for the smoke test.
 Set `TENCENT_QA_RECOVERY_MODEL` to a chat model served by LM Studio to check
 that a blocked session recovers in the same process when the runtime becomes
-available. Load the model with enough context for OpenCode’s system prompt
-and tool definitions, for example 32K.
+available. The same check verifies that automatic memory search completes in
+two projects sharing the runtime. Load the model with enough context for
+OpenCode’s system prompt and tool definitions, for example 32K.
 
 The Tencent revision and adapter hashes are in
 [`vendor/provenance.json`](vendor/provenance.json). Dependency locks are in

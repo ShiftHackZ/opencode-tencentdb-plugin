@@ -1,6 +1,6 @@
 {
   "name": "@morozinc/opencode-tencentdb-plugin",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "Independent TencentDB memory lifecycle, scoped tools and panel for OpenCode V2.",
   "license": "AGPL-3.0-only",
   "repository": "git+https://github.com/ShiftHackZ/opencode-tencentdb-plugin.git",
@@ -20,11 +20,12 @@
   },
   "exports": {
     ".": "./src/index.ts",
-    "./gui-experimental": "./dist/gui-experimental.cjs",
+    "./gui-experimental": "./gui/plugin.toml",
     "./rpc": "./src/rpc.ts"
   },
   "files": [
     "src",
+    "gui",
     "dist",
     "vendor",
     "scripts/prepare-runtime.mjs",
@@ -35,26 +36,23 @@
     "README.md"
   ],
   "scripts": {
-    "build": "node scripts/build.mjs && vite build",
-    "check": "tsc --noEmit",
+    "build": "node scripts/build.mjs && tsc -p gui",
+    "check": "tsc --noEmit && tsc -p gui",
     "check:rules": "node --import tsx scripts/check-rules-contracts.ts",
     "test": "node --import tsx --test tests/*.test.ts",
     "prepare:runtime": "node scripts/prepare-runtime.mjs",
     "prepack": "npm run check && npm run build"
   },
   "dependencies": {
-    "@opencode/plugin": "2.4.3",
+    "@opencode/plugin": "2.6.4",
     "@modelcontextprotocol/sdk": "1.29.0",
     "zod": "4.4.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "esbuild": "^0.27.0",
-    "solid-js": "^1.9.0",
     "tsx": "^4.21.0",
     "typescript": "^5.9.0",
-    "vite": "^7.0.0",
-    "vite-plugin-solid": "^2.11.0",
     "prettier": "^3.7.0"
   },
   "engines": {

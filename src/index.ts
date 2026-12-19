@@ -16,6 +16,7 @@ import {
   createServer,
   memoryScope,
   runWithBinding,
+  TencentMemoryClient,
 } from "../dist/integration.mjs";
 import type { Binding, Project } from "./binding.js";
 import { acquire, optionsSchema } from "./runtime.js";
@@ -57,8 +58,10 @@ export default Plugin.define({
     async function startServices() {
       const owned = await acquire(options);
       const { runtime } = owned;
-      const memory = runtime.client();
-      const client = new Client({ name: pluginID, version: "0.1.0" });
+      // The shared runtime can belong to another location's module. Search must
+      // use the same module-local session binding as runWithBinding below.
+      const memory = new TencentMemoryClient(runtime.config);
+      const client = new Client({ name: pluginID, version: "0.2.0" });
       let server: Awaited<ReturnType<typeof createServer>> | undefined;
       const close = async () => {
         try {

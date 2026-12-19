@@ -97,11 +97,9 @@ try {
       location,
       model: { providerID: "lmstudio", id: recoveryModel },
     });
+    const recoveryText = 'Reply with the single word "Recovered".';
     const prompt = () =>
-      client.session.prompt({
-        sessionID,
-        text: 'Reply with the single word "Recovered".',
-      });
+      client.session.prompt({ sessionID, text: recoveryText });
     await assert.rejects(prompt);
     assert(
       !(await client.session.context({ sessionID })).some(
@@ -129,6 +127,50 @@ try {
       history.some((entry) => entry.text.includes("TencentDB standing rules:")),
     );
     console.log("REAL_OPENCODE_SAME_SESSION_RECOVERY_PASS");
+
+    // Each location loads its own plugin module while sharing one Tencent runtime.
+    const second = path.join(profile, "second-project");
+    await mkdir(second);
+    execFileSync("git", ["init", "-q", second]);
+    const { id: secondSessionID } = await client.session.create({
+      location: { directory: second },
+      model: { providerID: "lmstudio", id: recoveryModel },
+    });
+    const secondText = 'Reply with the single word "Ready".';
+    await client.session.prompt({
+      sessionID: secondSessionID,
+      text: secondText,
+    });
+    await client.experimental.session.wait(
+      { sessionID: secondSessionID },
+      { signal: AbortSignal.timeout(90_000) },
+    );
+    // A model can still answer when the hook falls back to a recall warning.
+    const coreLog = await readFile(
+      path.join(dataDir, "tencentdb/logs/MemoryCore.log"),
+      "utf8",
+    );
+    const searches = coreLog.split("[tdai_memory_search] CALLED: ");
+    for (const query of [recoveryText, secondText]) {
+      const search = searches.find((entry) =>
+        entry.startsWith(`query="${query}"`),
+      );
+      assert(
+        search?.includes("[tdai_memory_search] RESULT"),
+        `Automatic recall did not complete for: ${query}`,
+      );
+    }
+    assert(
+      (await client.session.context({ sessionID: secondSessionID })).some(
+        (message) =>
+          message.type === "assistant" &&
+          message.content.some(
+            (part) => part.type === "text" && /ready/i.test(part.text),
+          ),
+      ),
+      "Second project did not complete its prompt",
+    );
+    console.log("REAL_OPENCODE_SECOND_PROJECT_RECALL_PASS");
   }
   status = await memory.status({}, { location });
   assert(status.ready && status.tools >= 20);
@@ -141,8 +183,14 @@ try {
     id: "opencode-tencentdb-plugin",
     location,
   });
-  assert(gui.data.code.includes("Tencent Memory"));
-  console.log("REAL_OPENCODE_GUI_BUNDLE_PASS");
+  assert.equal(gui.data.directory, path.resolve("gui"));
+  assert.equal(gui.data.manifest, path.resolve("gui/plugin.toml"));
+  assert.match(
+    await readFile(gui.data.manifest, "utf8"),
+    /^entry = "init\.ts"$/m,
+  );
+  assert.match(await readFile("gui/init.ts", "utf8"), /plugin\.defineWindow/);
+  console.log("REAL_OPENCODE_GUI_MANIFEST_PASS");
   if (process.env.TENCENT_QA_KEEP === "1") {
     await writeFile(
       path.join(profile, "qa-session.json"),
@@ -196,9 +244,9 @@ try {
       JSON.stringify(
         {
           status: "PASS",
-          host: "OpenCode 2.4.3",
+          host: "OpenCode 2.6.4",
           tools: status.tools,
-          guiBundle: true,
+          guiManifest: true,
           shutdown:
             process.env.TENCENT_QA_CRASH === "1" ? "SIGKILL" : "SIGTERM",
           allServicePortsClosed: true,
